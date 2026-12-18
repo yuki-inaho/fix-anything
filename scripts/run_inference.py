@@ -6,6 +6,7 @@ Example:
 `load_pipeline()` and `fix_video()` below are the whole inference API.
 """
 import argparse
+import gc
 import glob
 import os
 
@@ -17,9 +18,10 @@ from fixanything.data import load_frames, save_video, crop_and_resize, side_by_s
 
 # Base model (same layout on ModelScope and Hugging Face).
 WAN_MODEL_ID = "Wan-AI/Wan2.1-I2V-14B-480P"
+WAN_TEXT_ENCODER_FILE = "models_t5_umt5-xxl-enc-bf16.pth"
 WAN_MODEL_FILES = [
     "diffusion_pytorch_model*.safetensors",
-    "models_t5_umt5-xxl-enc-bf16.pth",
+    WAN_TEXT_ENCODER_FILE,
     "Wan2.1_VAE.pth",
     "models_clip_open-clip-xlm-roberta-large-vit-huge-14.pth",
 ]
@@ -38,21 +40,58 @@ def _model_config(model_dir, pattern, download_source="huggingface", **kwargs):
     )
 
 
+class PrecomputedPrompts:
+    """Stands in for the prompter once the prompts are encoded and the text encoder is gone."""
+
+    def __init__(self, embeddings):
+        self.embeddings = embeddings
+
+    def encode_prompt(self, prompt, positive=None, device="cuda"):
+        if prompt not in self.embeddings:
+            raise KeyError("This prompt was not passed to load_pipeline(prompts=...)")
+        return self.embeddings[prompt].to(device)
+
+
+@torch.no_grad()
+def encode_prompts(prompts, model_dir="checkpoints", device="cuda", torch_dtype=torch.bfloat16, download_source="huggingface"):
+    """Encode prompts with the text encoder alone on the GPU, then release it."""
+    pipe = WanVideoPipeline.from_pretrained(
+        torch_dtype=torch_dtype, device=device,
+        model_configs=[_model_config(model_dir, WAN_TEXT_ENCODER_FILE, download_source)],
+        tokenizer_config=_model_config(model_dir, WAN_TOKENIZER_FILES, download_source),
+        redirect_common_files=False,
+    )
+    embeddings = {p: pipe.prompter.encode_prompt(p, device=device).cpu() for p in prompts}
+    del pipe
+    gc.collect()
+    torch.cuda.empty_cache()
+    return embeddings
+
+
 def load_pipeline(lora_path, model_dir="checkpoints", device="cuda", torch_dtype=torch.bfloat16,
-                  lora_alpha=1.0, download_source="huggingface"):
+                  lora_alpha=1.0, download_source="huggingface", prompts=None):
     """Build the Wan2.1-I2V-14B pipeline, apply the FixAnything LoRA and enable VRAM offloading.
 
     Base-model files are looked up in `<model_dir>/Wan-AI/Wan2.1-I2V-14B-480P/` and downloaded
     from `download_source` ("huggingface" or "modelscope") if missing.
+
+    Pass `prompts` (every prompt and negative prompt you will use) to encode them first and drop the
+    11 GB text encoder before the DiT is loaded. Use this on machines with about 48 GB of RAM.
     """
     if not os.path.exists(lora_path):
         raise FileNotFoundError(f"FixAnything LoRA not found: {lora_path}")
+    embeddings = None
+    if prompts is not None:
+        embeddings = encode_prompts(prompts, model_dir, device, torch_dtype, download_source)
+    model_files = [p for p in WAN_MODEL_FILES if embeddings is None or p != WAN_TEXT_ENCODER_FILE]
     pipe = WanVideoPipeline.from_pretrained(
         torch_dtype=torch_dtype, device=device,
-        model_configs=[_model_config(model_dir, p, download_source, offload_device="cpu") for p in WAN_MODEL_FILES],
+        model_configs=[_model_config(model_dir, p, download_source, offload_device="cpu") for p in model_files],
         tokenizer_config=_model_config(model_dir, WAN_TOKENIZER_FILES, download_source),
         redirect_common_files=False,
     )
+    if embeddings is not None:
+        pipe.prompter = PrecomputedPrompts(embeddings)
     pipe.load_lora(pipe.dit, lora_path, alpha=lora_alpha)
     pipe.enable_vram_management()
     return pipe
@@ -124,6 +163,8 @@ def parse_args():
     p.add_argument("--seed", type=int, default=1)
     p.add_argument("--num_inference_steps", type=int, default=10)
     p.add_argument("--fps", type=int, default=15)
+    p.add_argument("--precompute_prompts", action="store_true",
+                   help="Encode the prompts first and drop the text encoder before loading the DiT (about 11 GB less RAM).")
     return p.parse_args()
 
 
@@ -133,7 +174,8 @@ def main():
     print(f"Loaded {len(frames)} frames from {args.input}")
     clean = None if args.clean_frame_indices is None else [int(x) for x in args.clean_frame_indices.split()]
 
-    pipe = load_pipeline(args.lora_path, args.model_dir)
+    prompts = [DEFAULT_PROMPT, DEFAULT_NEGATIVE_PROMPT] if args.precompute_prompts else None
+    pipe = load_pipeline(args.lora_path, args.model_dir, prompts=prompts)
     gen_video, ref_video = fix_video(
         pipe, frames, clean_frame_indices=clean,
         num_frames=args.num_frames, num_repeat_last=args.num_repeat_last,

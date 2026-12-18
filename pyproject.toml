@@ -32,3 +32,17 @@ mapanything = [
 
 [tool.setuptools.packages.find]
 include = ["fixanything*"]
+
+# Locked environment: `uv sync`. Tested GPU stack: CUDA 13.2 wheels, which include RTX 50-series kernels.
+[tool.uv]
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64' and python_full_version >= '3.12' and python_full_version < '3.13'"]
+build-constraint-dependencies = ["setuptools<82"]   # DiffSynth's setup.py needs pkg_resources
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu132" }
+torchvision = { index = "pytorch-cu132" }

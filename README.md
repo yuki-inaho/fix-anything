@@ -58,6 +58,18 @@ pip install --no-build-isolation -e ".[mapanything]"
 pip install https://github.com/Dao-AILab/flash-attention/releases/download/v2.7.4.post1/flash_attn-2.7.4.post1+cu12torch2.6cxx11abiTRUE-cp310-cp310-linux_x86_64.whl
 ```
 
+### uv (locked, recent PyTorch, RTX 50-series)
+
+This fork adds a locked [uv](https://docs.astral.sh/uv/) environment: Python 3.12, PyTorch 2.16 with CUDA 13.2 wheels. The NVIDIA driver must support CUDA 13. DiffSynth-Studio stays at the commit pinned upstream, so `transformers` stays below 5. Attention runs through PyTorch SDPA, no FlashAttention build is needed.
+
+```bash
+uv sync --locked
+uv run --locked python scripts/download_models.py --model_dir checkpoints
+uv run --locked python scripts/run_inference.py --input examples/dl3dv_3dgs/input.mp4 --output_dir outputs/dl3dv_3dgs --precompute_prompts
+```
+
+`--precompute_prompts` encodes the prompts first and frees the 11 GB text encoder before the DiT is loaded, for machines with about 48 GB of RAM.
+
 ## 📦 Checkpoints
 
 `scripts/download_models.py` downloads everything into `checkpoints/`: the Wan2.1-I2V-14B-480P base model (~60 GB, from Hugging Face or `--source modelscope`) and the FixAnything LoRA from [kvuong2711/fix-anything](https://huggingface.co/kvuong2711/fix-anything):
