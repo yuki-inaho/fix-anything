@@ -11,10 +11,10 @@ import glob
 import os
 
 import torch
-from diffsynth.utils import ModelConfig
 
-from fixanything.pipelines import WanVideoPipeline
+from fixanything.pipelines import WanVideoPipeline  # first: prepares torch for diffsynth
 from fixanything.data import load_frames, save_video, crop_and_resize, side_by_side
+from diffsynth.utils import ModelConfig
 
 # Base model (same layout on ModelScope and Hugging Face).
 WAN_MODEL_ID = "Wan-AI/Wan2.1-I2V-14B-480P"

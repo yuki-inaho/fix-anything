@@ -6,8 +6,7 @@ Example:
 import argparse
 
 from huggingface_hub import hf_hub_download
-from diffsynth.utils import ModelConfig
-from run_inference import WAN_MODEL_ID, WAN_MODEL_FILES, WAN_TOKENIZER_FILES  # scripts/ is on sys.path when this script is run
+from run_inference import ModelConfig, WAN_MODEL_ID, WAN_MODEL_FILES, WAN_TOKENIZER_FILES  # scripts/ is on sys.path when this script is run
 
 LORA_REPO, LORA_FILE = "kvuong2711/fix-anything", "fixanything_lora.safetensors"
 
