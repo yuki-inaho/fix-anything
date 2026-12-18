@@ -65,10 +65,10 @@ This fork adds a locked [uv](https://docs.astral.sh/uv/) environment: Python 3.1
 ```bash
 uv sync --locked
 uv run --locked python scripts/download_models.py --model_dir checkpoints
-uv run --locked python scripts/run_inference.py --input examples/dl3dv_3dgs/input.mp4 --output_dir outputs/dl3dv_3dgs --precompute_prompts
+uv run --locked python scripts/run_inference.py --input examples/dl3dv_3dgs/input.mp4 --output_dir outputs/dl3dv_3dgs --precompute_prompts --vram_buffer 8
 ```
 
-`--precompute_prompts` encodes the prompts first and frees the 11 GB text encoder before the DiT is loaded, for machines with about 48 GB of RAM.
+`--precompute_prompts` encodes the prompts first and frees the 11 GB text encoder before the DiT is loaded, for machines with about 48 GB of RAM. `--vram_buffer 8` keeps 8 GB of VRAM free of DiT weights, which a 32 GB GPU needs for activations.
 
 ## 📦 Checkpoints
 

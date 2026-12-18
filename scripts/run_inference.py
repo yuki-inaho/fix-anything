@@ -69,7 +69,7 @@ def encode_prompts(prompts, model_dir="checkpoints", device="cuda", torch_dtype=
 
 
 def load_pipeline(lora_path, model_dir="checkpoints", device="cuda", torch_dtype=torch.bfloat16,
-                  lora_alpha=1.0, download_source="huggingface", prompts=None):
+                  lora_alpha=1.0, download_source="huggingface", prompts=None, vram_buffer=0.5):
     """Build the Wan2.1-I2V-14B pipeline, apply the FixAnything LoRA and enable VRAM offloading.
 
     Base-model files are looked up in `<model_dir>/Wan-AI/Wan2.1-I2V-14B-480P/` and downloaded
@@ -77,6 +77,7 @@ def load_pipeline(lora_path, model_dir="checkpoints", device="cuda", torch_dtype
 
     Pass `prompts` (every prompt and negative prompt you will use) to encode them first and drop the
     11 GB text encoder before the DiT is loaded. Use this on machines with about 48 GB of RAM.
+    `vram_buffer` is the VRAM in GB kept free of DiT weights. Raise it (8 suits 32 GB GPUs) if denoising runs out of memory.
     """
     if not os.path.exists(lora_path):
         raise FileNotFoundError(f"FixAnything LoRA not found: {lora_path}")
@@ -93,7 +94,7 @@ def load_pipeline(lora_path, model_dir="checkpoints", device="cuda", torch_dtype
     if embeddings is not None:
         pipe.prompter = PrecomputedPrompts(embeddings)
     pipe.load_lora(pipe.dit, lora_path, alpha=lora_alpha)
-    pipe.enable_vram_management()
+    pipe.enable_vram_management(vram_buffer=vram_buffer)
     return pipe
 
 
@@ -165,6 +166,8 @@ def parse_args():
     p.add_argument("--fps", type=int, default=15)
     p.add_argument("--precompute_prompts", action="store_true",
                    help="Encode the prompts first and drop the text encoder before loading the DiT (about 11 GB less RAM).")
+    p.add_argument("--vram_buffer", type=float, default=0.5,
+                   help="VRAM in GB kept free of DiT weights for activations. Try 8 on a 32 GB GPU.")
     return p.parse_args()
 
 
@@ -175,7 +178,7 @@ def main():
     clean = None if args.clean_frame_indices is None else [int(x) for x in args.clean_frame_indices.split()]
 
     prompts = [DEFAULT_PROMPT, DEFAULT_NEGATIVE_PROMPT] if args.precompute_prompts else None
-    pipe = load_pipeline(args.lora_path, args.model_dir, prompts=prompts)
+    pipe = load_pipeline(args.lora_path, args.model_dir, prompts=prompts, vram_buffer=args.vram_buffer)
     gen_video, ref_video = fix_video(
         pipe, frames, clean_frame_indices=clean,
         num_frames=args.num_frames, num_repeat_last=args.num_repeat_last,
